@@ -1,0 +1,830 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Framp3</title>
+<meta name="description" content="幫照片加細邊框、拍攝資訊和簽名浮水印，發 IG 貼文和限動用。照片只在瀏覽器裡處理，不會上傳。">
+<meta name="theme-color" content="#f2f1ee" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0f0e0d" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Framp3">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;600&family=Noto+Serif:wght@300;400;700&family=Caveat:wght@500&display=swap">
+<style>
+  /* SIMU-like look: warm paper ground, white rounded cards, black preview, one orange accent.
+     Light/dark follows the system setting only. */
+  :root {
+    --bg: #f2f1ee; --panel: #fff; --fg: #111; --muted: #8a8780; --field: #f2f1ee;
+    --accent: #f28a1e; --accent-fg: #fff; --stage: #15120f; --radius: 22px;
+    color-scheme: light;
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang TC", "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0f0e0d; --panel: #1c1b19; --fg: #f2f1ee; --muted: #8f8b84; --field: #282623;
+      --accent: #ff9a3c; --accent-fg: #1a1208; --stage: #000; color-scheme: dark; }
+  }
+  *, *::before, *::after { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body {
+    margin: 0; background: var(--bg); color: var(--fg); font-size: 15px; line-height: 1.5;
+    padding: calc(20px + env(safe-area-inset-top, 0px)) max(16px, env(safe-area-inset-right, 0px))
+             calc(110px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
+  }
+  .wrap { max-width: 1080px; margin: 0 auto; display: grid; gap: 16px; }
+  h1, h2 { font-size: 34px; font-weight: 800; letter-spacing: -0.02em; margin: 0; }
+  header p { margin: 4px 0 0; color: var(--muted); text-wrap: balance; }
+
+  .main { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+  @media (max-width: 760px) { .main { grid-template-columns: minmax(0, 1fr); } }
+  .stage { background: var(--stage); border-radius: var(--radius); padding: 16px; display: grid; gap: 10px; min-width: 0; }
+  @media (min-width: 761px) { .stage { position: sticky; top: 16px; } }
+  .stage canvas { width: 100%; height: auto; display: block; border-radius: 4px; box-shadow: 0 1px 10px rgba(0,0,0,.25); }
+  .status { font-size: 13px; color: var(--muted); min-height: 1.4em; }
+  .panel { background: var(--panel); border-radius: var(--radius); padding: 18px; display: grid; gap: 14px; min-width: 0; box-shadow: 0 1px 2px rgba(0,0,0,.04); }
+
+  .row { display: grid; gap: 6px; min-width: 0; }
+  .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+  label, .lab { font-size: 13px; font-weight: 600; color: var(--muted); }
+  input[type="text"], select {
+    width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--fg);
+    background: var(--field); border: 0; border-radius: 14px; padding: 12px 14px;
+  }
+  input[type="range"] { width: 100%; accent-color: var(--accent); }
+  input:focus-visible, select:focus-visible, button:focus-visible, .pick:focus-within, .gcell:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 14px; font-weight: 400; color: var(--fg); }
+  .hint { font-size: 13px; color: var(--muted); margin: 0; }
+
+  .btn { font: inherit; font-weight: 700; border: 0; border-radius: 999px; padding: 14px 18px; cursor: pointer;
+    background: var(--accent); color: var(--accent-fg); text-align: center; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .pick { position: relative; display: block; }
+  .pick input { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { font: inherit; font-size: 13px; color: var(--fg); background: var(--field); border: 1.5px solid transparent;
+    border-radius: 999px; padding: 5px 12px; cursor: pointer; }
+  .chip[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  #icons .chip { padding: 8px 12px; line-height: 0; }
+  #icons svg { display: block; width: 20px; height: 16px; fill: currentColor; }
+  #icons svg .ln { fill: none; stroke: currentColor; stroke-width: 2; }
+
+  .outs { display: grid; gap: 12px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+  .outs img { width: 100%; height: auto; display: block; border-radius: 14px; }
+
+  /* floating pill tab bar */
+  .tabbar { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+    width: min(92vw, 380px); display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; border-radius: 999px;
+    background: color-mix(in srgb, var(--panel) 85%, transparent); -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+    box-shadow: 0 6px 24px rgba(0,0,0,.14); z-index: 10; }
+  .tab { font: inherit; font-size: 12px; font-weight: 600; color: var(--fg); background: transparent; border: 0; border-radius: 999px;
+    padding: 8px 0 6px; display: grid; justify-items: center; gap: 2px; cursor: pointer; min-height: 54px; }
+  .tab svg { width: 26px; height: 26px; fill: currentColor; }
+  .tab[aria-pressed="true"] { background: var(--field); color: var(--accent); }
+
+  /* gallery tab */
+  body.galmode header, body.galmode .main, body.galmode #result, body:not(.galmode) #gallery { display: none !important; }
+  .gal { display: grid; gap: 14px; }
+  .galhead { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .galacts { display: flex; gap: 8px; }
+  .pill { font: inherit; font-size: 14px; font-weight: 600; color: var(--fg); background: var(--panel); border: 0; border-radius: 999px;
+    padding: 10px 16px; cursor: pointer; min-height: 40px; }
+  .pill:disabled { opacity: .4; cursor: default; }
+  .pill.warn { color: #e5484d; }
+  .ggrid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  @media (min-width: 760px) { .ggrid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+  .gcell { position: relative; background: var(--stage); border-radius: 14px; overflow: hidden; aspect-ratio: 3 / 4; cursor: pointer; }
+  .gcell img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .gcell .ck { position: absolute; top: 8px; right: 8px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; background: rgba(0,0,0,.25); }
+  .gcell .ck svg { display: none; width: 100%; height: 100%; }
+  .gcell[aria-pressed="true"] .ck { background: var(--accent); border-color: var(--accent); }
+  .gcell[aria-pressed="true"] .ck svg { display: block; }
+  .gcell[aria-pressed="true"] img { opacity: .8; }
+  .gempty { grid-column: 1 / -1; padding: 40px 16px; text-align: center; color: var(--muted); background: var(--panel); border-radius: var(--radius); }
+  #galsave { position: sticky; bottom: calc(96px + env(safe-area-inset-bottom, 0px)); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <h1>Framp3</h1>
+    <p>一次選最多 10 張照片，設定一次版型就全部套用，自動讀出拍攝資訊，加上細邊框和簽名。照片只在這個頁面裡處理，不會上傳。</p>
+  </header>
+
+  <div class="main">
+    <section class="stage" aria-label="預覽">
+      <canvas id="cv" width="1080" height="1350"></canvas>
+      <div class="status" id="status" role="status"></div>
+    </section>
+
+    <section class="panel">
+      <label class="pick btn" for="file">選擇照片
+        <input id="file" type="file" accept="image/*" multiple>
+      </label>
+
+      <div class="row2">
+        <div class="row">
+          <label for="ratio">畫布</label>
+          <select id="ratio">
+            <optgroup label="貼文 3:4">
+              <option value="auto">貼文・有邊框（照片裁 3:4，橫拍裁 4:3）</option>
+              <option value="wm">貼文・無邊框（只有浮水印）</option>
+            </optgroup>
+            <optgroup label="限時動態 9:16">
+              <option value="story">限動・有邊框（照片置中）</option>
+              <option value="storywm">限動・無邊框（照片裁滿 9:16）</option>
+            </optgroup>
+          </select>
+        </div>
+        <div class="row">
+          <label for="border">邊框顏色</label>
+          <select id="border">
+            <option value="white">白</option>
+            <option value="gray">淡灰</option>
+            <option value="black">黑</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <label for="font">浮水印字體</label>
+        <select id="font">
+          <option value="Inter">Helvetica 細體</option>
+          <option value='Optima", "Inter'>Optima</option>
+          <option value="Noto Serif" selected>細襯線體（數字對齊）</option>
+        </select>
+      </div>
+
+      <div class="row2">
+        <div class="row">
+          <label for="infofont">邊框資訊字體</label>
+          <select id="infofont">
+            <option value="helvetica">Helvetica</option>
+            <option value="optima">Optima</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="bold">字重</label>
+          <select id="bold">
+            <option value="regular">標準</option>
+            <option value="bold">黑體（粗）</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row"><label for="name">簽名</label><input id="name" type="text" value="mp3" autocomplete="off"></div>
+      <div class="row"><label for="cam">機身</label><input id="cam" type="text" autocomplete="off"></div>
+      <div class="row"><label for="lens">鏡頭</label><input id="lens" type="text" autocomplete="off"></div>
+      <div class="row"><label for="set">拍攝參數</label><input id="set" type="text" autocomplete="off"></div>
+      <div class="row"><label for="date">日期（只在浮水印顯示）</label><input id="date" type="text" autocomplete="off"></div>
+      <label class="check"><input id="showlens" type="checkbox" checked> 顯示鏡頭</label>
+
+      <div class="lab">浮水印設定（選「無邊框」或勾選下方「同時加」時有效，可在預覽圖上拖移）</div>
+      <label class="check"><input id="wmon" type="checkbox"> 有邊框時，同時在照片上加浮水印</label>
+      <div class="row">
+        <label for="wmtitle">標題（選填）</label>
+        <input id="wmtitle" type="text" placeholder="例如 SOMEWHERE IN SEOUL" autocomplete="off">
+      </div>
+      <div class="row">
+        <label for="wmtag">標語（點選或自己輸入）</label>
+        <div class="chips" id="chips">
+          <button type="button" class="chip" data-t="press play">press play</button>
+          <button type="button" class="chip" data-t="on repeat">on repeat</button>
+          <button type="button" class="chip" data-t="stay in tune">stay in tune</button>
+          <button type="button" class="chip" data-t="play it loud">play it loud</button>
+        </div>
+        <input id="wmtag" type="text" value="on repeat" autocomplete="off">
+      </div>
+      <div class="row">
+        <span class="lab">標語前的播放符號</span>
+        <div class="chips" id="icons">
+          <button type="button" class="chip" data-i="play" aria-label="播放"><svg viewBox="0 0 20 16"><path d="M5 1v14l11-7z"/></svg></button>
+          <button type="button" class="chip" data-i="pause" aria-label="暫停"><svg viewBox="0 0 20 16"><path d="M4 1h4v14H4zM12 1h4v14h-4z"/></svg></button>
+          <button type="button" class="chip" data-i="stop" aria-label="停止"><svg viewBox="0 0 20 16"><path d="M4 2h12v12H4z"/></svg></button>
+          <button type="button" class="chip" data-i="rew" aria-label="倒帶"><svg viewBox="0 0 20 16"><path d="M10 1v14L1 8zM19 1v14l-9-7z"/></svg></button>
+          <button type="button" class="chip" data-i="ff" aria-label="快轉"><svg viewBox="0 0 20 16"><path d="M1 1v14l9-7zM10 1v14l9-7z"/></svg></button>
+          <button type="button" class="chip" data-i="prev" aria-label="上一首"><svg viewBox="0 0 20 16"><path d="M3 1h2.5v14H3zM16 1v14L5.5 8z"/></svg></button>
+          <button type="button" class="chip" data-i="next" aria-label="下一首"><svg viewBox="0 0 20 16"><path d="M4 1v14l10.5-7zM14.5 1H17v14h-2.5z"/></svg></button>
+          <button type="button" class="chip" data-i="repeat" aria-label="重複播放"><svg viewBox="0 0 20 16"><path class="ln" d="M3 8.5V4.5h11M17 7.5v4H6"/><path d="M13.5 1.5L18 4.5l-4.5 3zM6.5 8.5L2 11.5l4.5 3z"/></svg></button>
+          <button type="button" class="chip" data-i="rec" aria-label="錄音"><svg viewBox="0 0 20 16"><circle cx="10" cy="8" r="6.5"/></svg></button>
+          <button type="button" class="chip" data-i="eject" aria-label="退出"><svg viewBox="0 0 20 16"><path d="M3 10l7-9 7 9zM3 12h14v3H3z"/></svg></button>
+          <button type="button" class="chip" data-i="volup" aria-label="音量增加"><svg viewBox="0 0 20 16"><path d="M1 5.5h3.5L9 1v14l-4.5-4.5H1z"/><path class="ln" d="M12 8h7M15.5 4.5v7"/></svg></button>
+          <button type="button" class="chip" data-i="voldown" aria-label="音量減少"><svg viewBox="0 0 20 16"><path d="M1 5.5h3.5L9 1v14l-4.5-4.5H1z"/><path class="ln" d="M12 8h7"/></svg></button>
+          <button type="button" class="chip" data-i="mute" aria-label="靜音"><svg viewBox="0 0 20 16"><path d="M1 5.5h3.5L9 1v14l-4.5-4.5H1z"/><path class="ln" d="M12 4.5l6.5 7M18.5 4.5l-6.5 7"/></svg></button>
+          <button type="button" class="chip" data-i="none" aria-label="不放符號"><svg viewBox="0 0 20 16"><circle class="ln" cx="10" cy="8" r="6"/><path class="ln" d="M5.8 12.2l8.4-8.4"/></svg></button>
+        </div>
+        <input id="wmicon" type="hidden" value="play">
+      </div>
+      <div class="row2">
+        <div class="row">
+          <label for="wmstyle">下方小字</label>
+          <select id="wmstyle">
+            <option value="date">日期</option>
+            <option value="set">拍攝參數</option>
+            <option value="name">不放</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="wmcolor">顏色</label>
+          <select id="wmcolor">
+            <option value="white">白</option>
+            <option value="black">黑</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="row">
+          <label for="wmpos">預設位置</label>
+          <select id="wmpos">
+            <option value="bl">左下</option>
+            <option value="ml">左中</option>
+            <option value="tl">左上</option>
+            <option value="br">右下</option>
+            <option value="mr">右中</option>
+            <option value="tr">右上</option>
+            <option value="bc">下方置中</option>
+          </select>
+        </div>
+        <div class="row">
+          <label for="namefont">簽名字體</label>
+          <select id="namefont">
+            <option value="same">同上方字體</option>
+            <option value="script">草寫體（小寫）</option>
+          </select>
+        </div>
+      </div>
+      <div class="row2">
+        <div class="row"><label for="namesize">簽名字母大小</label><input id="namesize" type="range" min="50" max="150" value="100"></div>
+        <div class="row"><label for="digscale">簽名數字大小（草寫體）</label><input id="digscale" type="range" min="50" max="120" value="75"></div>
+      </div>
+      <label class="check"><input id="wmcopy" type="checkbox" checked> 版權小字</label>
+
+      <button class="btn" id="make" type="button">產生可儲存的圖片</button>
+      <p class="hint">選項會自動記住，下次打開不用重設。<button type="button" class="chip" id="reset">恢復預設</button></p>
+    </section>
+  </div>
+
+  <section class="panel" id="result" hidden>
+    <div class="lab">完成</div>
+    <div class="outs" id="outs"></div>
+    <button type="button" class="btn" id="saveall">儲存全部</button>
+    <p class="hint" id="savenote">手機：按「儲存全部」會跳出分享選單，選「儲存 N 張影像」就會存進照片；也可以長按單張圖片 →「加入照片」。電腦：按「儲存全部」直接下載。做好的照片也會自動放進「相簿」分頁。</p>
+  </section>
+
+  <section class="gal" id="gallery" aria-label="相簿">
+    <div class="galhead">
+      <h2>相簿</h2>
+      <div class="galacts">
+        <button type="button" class="pill" id="galall">全選</button>
+        <button type="button" class="pill warn" id="galdel" disabled>刪除</button>
+      </div>
+    </div>
+    <p class="hint" id="galnote">你產生過的照片都會留在這裡（存在這個瀏覽器裡，最多 60 張）。點一下選取；長按可以直接「加入照片」。</p>
+    <div class="ggrid" id="ggrid"></div>
+    <button type="button" class="btn" id="galsave" hidden>儲存所選</button>
+  </section>
+</div>
+
+<nav class="tabbar" aria-label="分頁">
+  <button type="button" class="tab" id="tabedit" aria-pressed="true"><svg viewBox="0 0 24 24"><path fill-rule="evenodd" d="M4 3h16a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1zm2 3v9h12V6H6zm0 11v1.6h7V17H6z"/></svg>編輯</button>
+  <button type="button" class="tab" id="tabgal" aria-pressed="false"><svg viewBox="0 0 24 24"><path d="M3 4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM13 4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1zM3 14a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1zM13 14a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-6a1 1 0 0 1-1-1z"/></svg>相簿</button>
+</nav>
+
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const val = id => $(id).value;
+  const say = t => { $('status').textContent = t; };
+  const cv = $('cv'), ctx = cv.getContext('2d');
+  let photo = null, previewImg = null, items = [];
+  let wmPos = null, wmLast = null, drag = null;
+
+  /* ---------- settings (localStorage) ---------- */
+  const KEY = 'mp3frame.v1';
+  const SAVE_IDS = ['ratio', 'border', 'font', 'name', 'showlens', 'wmstyle', 'wmpos', 'wmtitle', 'wmtag', 'wmcolor', 'wmcopy',
+    'namefont', 'wmon', 'bold', 'infofont', 'wmicon', 'namesize', 'digscale'];
+  function saveSettings() {
+    const o = { wmPos };
+    SAVE_IDS.forEach(id => { const e = $(id); o[id] = e.type === 'checkbox' ? e.checked : e.value; });
+    try { localStorage.setItem(KEY, JSON.stringify(o)); } catch (err) {}
+  }
+  function loadSettings() {
+    let o = null;
+    try { o = JSON.parse(localStorage.getItem(KEY)); } catch (err) {}
+    if (!o) return;
+    SAVE_IDS.forEach(id => {
+      if (!(id in o)) return;
+      const e = $(id);
+      if (e.type === 'checkbox') e.checked = !!o[id];
+      else if (e.tagName !== 'SELECT' || [...e.options].some(op => op.value === o[id])) e.value = o[id];
+    });
+    wmPos = o.wmPos || null;
+  }
+
+  /* ---------- minimal EXIF reader (JPEG) ---------- */
+  function readExif(buf) {
+    const out = {};
+    try {
+      const v = new DataView(buf);
+      if (v.getUint16(0) !== 0xFFD8) return out;
+      for (let p = 2; p < v.byteLength - 4; p += 2 + v.getUint16(p + 2)) {
+        const marker = v.getUint16(p);
+        if (marker === 0xFFE1 && v.getUint32(p + 4) === 0x45786966) { parseTiff(v, p + 10, out); break; }
+        if ((marker & 0xFF00) !== 0xFF00) break;
+      }
+    } catch (e) {}
+    return out;
+  }
+  function parseTiff(v, t, out) {
+    const le = v.getUint16(t) === 0x4949;
+    const u16 = o => v.getUint16(o, le), u32 = o => v.getUint32(o, le);
+    const ascii = (o, n) => {
+      let s = '';
+      for (let i = 0; i < n; i++) { const c = v.getUint8(o + i); if (!c) break; s += String.fromCharCode(c); }
+      return s.trim();
+    };
+    const ifd = (off, tags) => {
+      const n = u16(t + off);
+      for (let i = 0; i < n; i++) {
+        const e = t + off + 2 + i * 12, tag = u16(e), type = u16(e + 2), cnt = u32(e + 4);
+        if (!(tag in tags)) continue;
+        let val;
+        if (type === 2) val = ascii(cnt > 4 ? t + u32(e + 8) : e + 8, cnt);
+        else if (type === 3) val = u16(e + 8);
+        else if (type === 4) val = u32(e + 8);
+        else if (type === 5) { const o = t + u32(e + 8); val = u32(o + 4) ? u32(o) / u32(o + 4) : 0; }
+        out[tags[tag]] = val;
+      }
+    };
+    ifd(u32(t + 4), { 0x0110: 'model', 0x8769: 'exifPtr' });
+    if (out.exifPtr) ifd(out.exifPtr, { 0x829A: 'exposure', 0x829D: 'fnum', 0x8827: 'iso', 0x9003: 'date', 0x920A: 'focal', 0xA434: 'lens' });
+  }
+  function fmtSettings(x) {
+    const a = [];
+    if (x.focal) a.push(Math.round(x.focal) + 'mm');
+    if (x.fnum) a.push('f/' + Math.round(x.fnum * 10) / 10);
+    if (x.exposure) a.push(x.exposure < 1 ? '1/' + Math.round(1 / x.exposure) : Math.round(x.exposure * 10) / 10 + 's');
+    if (x.iso) a.push('ISO ' + x.iso);
+    return a.join('  ');
+  }
+  function fmtDate(s) {
+    const m = /^(\d{4}):(\d{2}):(\d{2})/.exec(s || '');
+    return m ? '’' + m[1].slice(2) + ' ' + m[2] + ' ' + m[3] : '';
+  }
+
+  /* ---------- drawing ---------- */
+  const BORDERS = { white: { bg: '#fafaf8', fg: '#1b1b1b' }, gray: { bg: '#e4e4e2', fg: '#1b1b1b' }, black: { bg: '#0f0f0f', fg: '#efefef' } };
+  const setFont = (w, size, f) => { ctx.font = w + ' ' + size + 'px "' + f + '"'; };
+
+  /* player symbols drawn as shapes (no emoji); widths are in units of the symbol height */
+  const ICONW = { none: 0, play: 0.75, pause: 0.78, stop: 0.75, rew: 1.35, ff: 1.35, prev: 0.9, next: 0.9, repeat: 1.2, rec: 0.8, eject: 0.8, volup: 1.41, voldown: 1.41, mute: 1.41 };
+  function drawIcon(k, x, cy, h) {
+    const t = h / 2;
+    const poly = pts => { ctx.beginPath(); pts.forEach(([px, py], i) => i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)); ctx.closePath(); ctx.fill(); };
+    const tri = (x1, dir) => {
+      const w = h * 0.75;
+      poly(dir > 0 ? [[x1, cy - t], [x1, cy + t], [x1 + w, cy]] : [[x1 + w, cy - t], [x1 + w, cy + t], [x1, cy]]);
+    };
+    const bar = (x1, w) => ctx.fillRect(x1, cy - t, w, h);
+    ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = h * 0.12; ctx.lineCap = 'butt';
+    if (k === 'play') tri(x, 1);
+    else if (k === 'pause') { bar(x, h * 0.28); bar(x + h * 0.5, h * 0.28); }
+    else if (k === 'stop') ctx.fillRect(x, cy - h * 0.375, h * 0.75, h * 0.75);
+    else if (k === 'rew') { tri(x, -1); tri(x + h * 0.6, -1); }
+    else if (k === 'ff') { tri(x, 1); tri(x + h * 0.6, 1); }
+    else if (k === 'prev') { bar(x, h * 0.15); tri(x + h * 0.15, -1); }
+    else if (k === 'next') { tri(x, 1); bar(x + h * 0.75, h * 0.15); }
+    else if (k === 'repeat') {
+      /* two open strokes with arrowheads, like a loop */
+      const a = h * 0.2, top = cy - h * 0.3, bot = cy + h * 0.3;
+      ctx.beginPath();
+      ctx.moveTo(x + h * 0.12, cy + h * 0.05); ctx.lineTo(x + h * 0.12, top); ctx.lineTo(x + h * 0.95, top);
+      ctx.moveTo(x + h * 1.08, cy - h * 0.05); ctx.lineTo(x + h * 1.08, bot); ctx.lineTo(x + h * 0.25, bot);
+      ctx.stroke();
+      poly([[x + h * 0.9, top - a], [x + h * 1.2, top], [x + h * 0.9, top + a]]);
+      poly([[x + h * 0.3, bot - a], [x, bot], [x + h * 0.3, bot + a]]);
+    }
+    else if (k === 'rec') { ctx.beginPath(); ctx.arc(x + h * 0.4, cy, h * 0.4, 0, Math.PI * 2); ctx.fill(); }
+    else if (k === 'eject') {
+      poly([[x, cy + h * 0.1], [x + h * 0.4, cy - t], [x + h * 0.8, cy + h * 0.1]]);
+      ctx.fillRect(x, cy + h * 0.25, h * 0.8, h * 0.25);
+    } else if (k === 'volup' || k === 'voldown' || k === 'mute') {
+      poly([[x, cy - h * 0.18], [x + h * 0.25, cy - h * 0.18], [x + h * 0.6, cy - t], [x + h * 0.6, cy + t], [x + h * 0.25, cy + h * 0.18], [x, cy + h * 0.18]]);
+      const sx = x + h * 0.85, s2 = h * 0.28;
+      ctx.beginPath();
+      if (k === 'mute') { ctx.moveTo(sx, cy - s2); ctx.lineTo(sx + 2 * s2, cy + s2); ctx.moveTo(sx + 2 * s2, cy - s2); ctx.lineTo(sx, cy + s2); }
+      else { ctx.moveTo(sx, cy); ctx.lineTo(sx + 2 * s2, cy); if (k === 'volup') { ctx.moveTo(sx + s2, cy - s2); ctx.lineTo(sx + s2, cy + s2); } }
+      ctx.stroke();
+    }
+  }
+
+  function draw() {
+    if (!photo) return;
+    const ratio = val('ratio');
+    wmLast = null; cv.style.touchAction = ''; cv.style.cursor = '';
+
+    /* crop: portrait 3:4, landscape 4:3, borderless story 9:16 */
+    let sx = 0, sy = 0, sw = photo.naturalWidth, sh = photo.naturalHeight;
+    const tr = ratio === 'storywm' ? 9 / 16 : (sh > sw ? 3 / 4 : 4 / 3);
+    if (sw / sh > tr) { const w = Math.round(sh * tr); sx = Math.round((sw - w) / 2); sw = w; }
+    else { const h = Math.round(sw / tr); sy = Math.round((sh - h) / 2); sh = h; }
+    ctx.imageSmoothingQuality = 'high';
+
+    if (ratio === 'wm' || ratio === 'storywm') {
+      const k = Math.min(1, 3000 / Math.max(sw, sh));
+      cv.width = Math.round(sw * k); cv.height = Math.round(sh * k);
+      ctx.drawImage(photo, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+      drawWatermark(0, 0, cv.width, cv.height);
+      return;
+    }
+
+    /* bordered: thin equal top/left/right border, info band under the photo */
+    let W, H, band, pw, ph, px, py;
+    if (ratio === 'story') {          /* 9:16, photo + band centred vertically */
+      W = 2160; H = 3840; pw = 1920; ph = Math.round(pw * sh / sw); band = 200;
+      px = 120; py = Math.round((H - ph - band) / 2);
+    } else if (sh > sw) {             /* portrait 3:4 post: 2160x2880 */
+      W = 2160; H = 2880; pw = 1920; ph = Math.round(pw * sh / sw); px = py = 120; band = H - py - ph;
+    } else {                          /* landscape 4:3, same border proportions */
+      pw = 2400; ph = Math.round(pw * sh / sw); px = py = 150; band = 250;
+      W = pw + 2 * px; H = py + ph + band;
+    }
+    const th = BORDERS[val('border')];
+    cv.width = W; cv.height = H;
+    ctx.fillStyle = th.bg; ctx.fillRect(0, 0, W, H);
+    ctx.drawImage(photo, sx, sy, sw, sh, px, py, pw, ph);
+    if ($('wmon').checked) drawWatermark(px, py, pw, ph);
+
+    /* one line: "camera · lens" on the left, settings on the right; shrinks if too long */
+    const bold = val('bold') === 'bold', opt = val('infofont') === 'optima';
+    const IF = opt ? 'Optima", "Inter' : 'Inter';   /* Optima is built into Apple devices; elsewhere Inter */
+    const IW = bold ? (opt ? 700 : 600) : 400;
+    const left = [val('cam'), $('showlens').checked && val('lens')].filter(Boolean).join(' · ');
+    const right = val('set');
+    let ds = Math.round(Math.max(band, 230) * (bold ? 0.17 : 0.19));
+    setFont(IW, ds, IF);
+    const need = ctx.measureText(left).width + ctx.measureText(right).width, room = pw * 0.96;
+    if (need > room) { ds = Math.max(14, Math.floor(ds * room / need)); setFont(IW, ds, IF); }
+    const yb = py + ph + ds * 1.5;
+    ctx.fillStyle = bold ? (th === BORDERS.black ? '#fff' : '#000') : th.fg;
+    ctx.textBaseline = 'alphabetic';
+    ctx.textAlign = 'left'; ctx.fillText(left, px, yb);
+    ctx.textAlign = 'right'; ctx.fillText(right, px + pw, yb);
+  }
+
+  /* watermark block drawn over the photo area (ox, oy, w2, h2) */
+  function drawWatermark(ox, oy, w2, h2) {
+    const font = val('font'), FW = 300;
+    const scriptOn = val('namefont') !== 'same';
+    const nameFont = scriptOn ? 'Caveat' : font, nameFW = scriptOn ? 500 : FW;
+    const digK = scriptOn ? (+val('digscale') || 75) / 100 : 1;
+    const nameK = (+val('namesize') || 100) / 100 * (scriptOn ? 1.25 : 1);
+    /* signature: in script mode, digit runs are drawn smaller. Returns the end x. */
+    const nameText = (t, x, y, size, paint) => {
+      for (const r of (scriptOn ? t.match(/\d+|\D+/g) || [] : [t])) {
+        setFont(nameFW, /\d/.test(r) ? size * digK : size, nameFont);
+        if (paint) ctx.fillText(r, x, y);
+        x += ctx.measureText(r).width;
+      }
+      return x;
+    };
+
+    const u = Math.min(w2, h2) / 100, mg = u * 4.5, small = u * 1.9, tiny = u * 1.35;
+    const col = val('wmcolor') === 'black' ? '0,0,0' : '255,255,255';
+    const pos = val('wmpos'), vv = pos[0], al = pos[1];   /* t/m/b + l/r/c */
+    const icon = val('wmicon') in ICONW ? val('wmicon') : 'play';
+    const lines = [];
+    const add = (t, s, sp, a, gap, k) => lines.push({ t, s, sp, a, gap, k });
+    const ttl = val('wmtitle').trim(), tag = val('wmtag').trim(), ws = val('wmstyle');
+    const sub = ws === 'date' ? val('date') : ws === 'set' ? val('set') : '';
+    if (ttl) add(ttl.toUpperCase(), small * 1.15, 0.22, 0.95, u * 1.1);
+    add(val('name'), u * 5.2 * nameK, 0, 1, u * (scriptOn ? 1.6 : 1.2), 'name');
+    if (tag) add(tag.toUpperCase(), small, 0.22, 0.95, u * 1.1, 'tag');
+    if (sub) add(sub.toUpperCase(), tiny * 1.15, 0.16, 0.85, u * 1.4);
+    if ($('wmcopy').checked) add('© ' + val('name').toUpperCase() + ' · ALL RIGHTS RESERVED', tiny, 0.14, 0.65, u * 0.9);
+    add('FRAMED WITH FRAMP3', tiny * 0.9, 0.14, 0.55, 0);   /* credit: last and quietest */
+
+    ctx.save(); ctx.translate(ox, oy);
+    let bw = 0, bh = 0;
+    lines.forEach(ln => {
+      if (ln.k === 'name') ln.tw = nameText(ln.t, 0, 0, ln.s, false);
+      else {
+        setFont(FW, ln.s, font);
+        ln.tw = [...ln.t].reduce((w, c) => w + ctx.measureText(c).width, 0) + Math.max(0, ln.t.length - 1) * ln.s * ln.sp;
+      }
+      if (ln.k === 'tag') { ln.iw = ICONW[icon] * ln.s * 0.72; ln.dg = ln.iw ? ln.s * 0.75 : 0; ln.tw += ln.iw + ln.dg; }
+      bw = Math.max(bw, ln.tw);
+      bh += ln.s + ln.gap;
+    });
+
+    /* anchor: dragged position or preset, kept inside the photo */
+    let ax, top;
+    if (wmPos) { ax = wmPos.ax * w2; top = wmPos.ay * h2; }
+    else {
+      ax = al === 'l' ? mg : al === 'r' ? w2 - mg : w2 / 2;
+      top = vv === 't' ? mg : vv === 'm' ? (h2 - bh) / 2 : h2 - mg - bh;
+    }
+    const lo = mg / 2;
+    const Lb = Math.max(lo, Math.min(w2 - bw - lo, al === 'l' ? ax : al === 'r' ? ax - bw : ax - bw / 2));
+    top = Math.max(lo, Math.min(h2 - bh - lo, top));
+    wmLast = { ax: al === 'l' ? Lb : al === 'r' ? Lb + bw : Lb + bw / 2, top, w2, h2 };
+    cv.style.touchAction = 'none'; cv.style.cursor = 'grab';
+
+    if (col === '255,255,255') { ctx.shadowColor = 'rgba(0,0,0,.35)'; ctx.shadowBlur = u * 1.2; ctx.shadowOffsetY = u * 0.2; }
+    ctx.textAlign = 'left'; ctx.textBaseline = 'alphabetic';
+    let y = top;
+    lines.forEach(ln => {
+      let x = al === 'l' ? Lb : al === 'r' ? Lb + bw - ln.tw : Lb + (bw - ln.tw) / 2;
+      const base = y + ln.s * 0.8;
+      ctx.fillStyle = 'rgba(' + col + ',' + ln.a + ')';
+      if (ln.k === 'tag') { drawIcon(icon, x, base - ln.s * 0.36, ln.s * 0.72); x += ln.iw + ln.dg; }
+      if (ln.k === 'name') nameText(ln.t, x, base, ln.s, true);
+      else {
+        setFont(FW, ln.s, font);
+        for (const c of ln.t) { ctx.fillText(c, x, base); x += ctx.measureText(c).width + ln.s * ln.sp; }
+      }
+      y += ln.s + ln.gap;
+    });
+    ctx.restore();
+  }
+
+  const loadFonts = () => document.fonts && document.fonts.load
+    ? Promise.all(['300 40px "' + val('font') + '"', '500 40px "Caveat"', '600 40px "Inter"', '400 40px "Inter"']
+        .map(f => document.fonts.load(f))).catch(() => {})
+    : Promise.resolve();
+  let pending = false;
+  function schedule() {
+    saveSettings();
+    if (pending) return;
+    pending = true;
+    loadFonts().then(() => { pending = false; draw(); });
+  }
+
+  /* ---------- sample photo (marked as example) ---------- */
+  function makeSample() {
+    const c = document.createElement('canvas'); c.width = 1500; c.height = 2000;
+    const g = c.getContext('2d');
+    g.scale(1.6667, 1.6667); g.translate(-450, 0);
+    const sky = g.createLinearGradient(0, 0, 0, 800);
+    sky.addColorStop(0, '#2c3a5c'); sky.addColorStop(0.6, '#c9795c'); sky.addColorStop(1, '#f1b27a');
+    g.fillStyle = sky; g.fillRect(0, 0, 1800, 1200);
+    g.fillStyle = '#ffe2a8'; g.beginPath(); g.arc(1250, 640, 90, 0, 7); g.fill();
+    g.fillStyle = '#3a3f4a'; g.beginPath(); g.moveTo(0, 820);
+    g.bezierCurveTo(400, 640, 800, 760, 1200, 700); g.bezierCurveTo(1500, 660, 1650, 760, 1800, 720);
+    g.lineTo(1800, 1200); g.lineTo(0, 1200); g.fill();
+    g.fillStyle = '#1e2229'; g.fillRect(0, 900, 1800, 300);
+    g.fillStyle = '#e7d9bd'; g.beginPath(); g.moveTo(560, 960); g.lineTo(760, 780); g.lineTo(960, 960); g.fill();
+    g.fillStyle = '#51463a'; g.beginPath(); g.moveTo(720, 960); g.lineTo(760, 860); g.lineTo(800, 960); g.fill();
+    const im = new Image();
+    im.onload = () => { photo = im; schedule(); };
+    im.src = c.toDataURL('image/jpeg', 0.9);
+  }
+  function setFields(o) { ['cam', 'lens', 'set', 'date'].forEach(k => { $(k).value = o[k]; }); }
+
+  /* ---------- picking photos ---------- */
+  const MAXN = 10;   /* IG carousel limit */
+  const readHead = file => file.slice(0, 262144).arrayBuffer().then(b => ({ file, x: readExif(b) }), () => ({ file, x: {} }));
+  const decode = file => new Promise(res => {
+    const url = URL.createObjectURL(file), im = new Image();
+    im.onload = () => { URL.revokeObjectURL(url); res(im); };
+    im.onerror = () => { URL.revokeObjectURL(url); res(null); };
+    im.src = url;
+  });
+  function applyExif(it) {
+    const x = it.x;
+    if (!(x.model || x.focal || x.date)) return false;
+    setFields({ cam: x.model || '', lens: x.lens || '', set: fmtSettings(x), date: fmtDate(x.date) });
+    return true;
+  }
+  $('file').addEventListener('change', async e => {
+    let fs = [...(e.target.files || [])];
+    if (!fs.length) return;
+    const over = fs.length > MAXN;
+    fs = fs.slice(0, MAXN);
+    say('讀取中…');
+    items = await Promise.all(fs.map(readHead));
+    const im = await decode(items[0].file);
+    if (!im) { say('瀏覽器打不開這個格式，請改選 JPEG 或 PNG。'); items = []; return; }
+    previewImg = photo = im;
+    const ok = applyExif(items[0]);
+    say(items.length > 1
+      ? '共 ' + items.length + ' 張' + (over ? '（最多 ' + MAXN + ' 張，多的已略過）' : '') + '。預覽的是第 1 張；按「產生」會全部處理，每張用自己的拍攝資訊。'
+      : ok ? '已讀取拍攝資訊，可以修改下方文字。' : '這張照片沒有拍攝資訊，請手動輸入。');
+    schedule();
+  });
+
+  /* ---------- controls ---------- */
+  $('wmpos').addEventListener('change', () => { wmPos = null; });   /* picking a preset drops the dragged spot */
+  SAVE_IDS.concat('cam', 'lens', 'set', 'date').forEach(id => {
+    $(id).addEventListener('input', schedule);
+    $(id).addEventListener('change', schedule);
+  });
+  const chips = sel => [...document.querySelectorAll(sel)];
+  function syncChips() {
+    const v = val('wmtag').trim().toLowerCase();
+    chips('#chips .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.t === v));
+    chips('#icons .chip').forEach(c => c.setAttribute('aria-pressed', c.dataset.i === val('wmicon')));
+  }
+  chips('#chips .chip').forEach(c => c.addEventListener('click', () => { $('wmtag').value = c.dataset.t; syncChips(); schedule(); }));
+  chips('#icons .chip').forEach(c => c.addEventListener('click', () => { $('wmicon').value = c.dataset.i; syncChips(); schedule(); }));
+  $('wmtag').addEventListener('input', syncChips);
+  $('reset').addEventListener('click', () => {
+    try { localStorage.removeItem(KEY); } catch (err) {}
+    location.reload();
+  });
+
+  /* drag the watermark on the preview */
+  cv.addEventListener('pointerdown', e => {
+    if (!wmLast) return;
+    drag = { x: e.clientX, y: e.clientY, ax: wmLast.ax, top: wmLast.top };
+    try { cv.setPointerCapture(e.pointerId); } catch (err) {}
+    e.preventDefault();
+  });
+  cv.addEventListener('pointermove', e => {
+    if (!drag || !wmLast) return;
+    const r = cv.getBoundingClientRect();
+    wmPos = {
+      ax: (drag.ax + (e.clientX - drag.x) / r.width * cv.width) / wmLast.w2,
+      ay: (drag.top + (e.clientY - drag.y) / r.height * cv.height) / wmLast.h2
+    };
+    schedule();
+  });
+  ['pointerup', 'pointercancel'].forEach(n => cv.addEventListener(n, () => { drag = null; }));
+
+  /* ---------- saving: share sheet on phones ("儲存 N 張影像"), downloads on computers ---------- */
+  function saveFiles(list, note) {
+    const files = list.map(o => new File([o.blob], o.name, { type: 'image/jpeg' }));
+    const phone = matchMedia('(pointer: coarse)').matches;
+    if (phone && navigator.canShare && navigator.canShare({ files })) {
+      navigator.share({ files }).then(
+        () => { note.textContent = '已交給手機儲存 ' + files.length + ' 張。'; },
+        e => { note.textContent = e.name === 'AbortError' ? '已取消。' : '分享失敗，請改用長按圖片 →「加入照片」。'; });
+      return;
+    }
+    files.forEach((f, i) => setTimeout(() => {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(f); a.download = f.name; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    }, i * 300));
+    note.textContent = '已下載 ' + files.length + ' 張。';
+  }
+
+  /* ---------- make all photos ---------- */
+  let outBlobs = [];
+  $('make').addEventListener('click', async () => {
+    const list = items.length ? items : [null];
+    const box = $('outs');
+    box.querySelectorAll('img').forEach(i => URL.revokeObjectURL(i.src));
+    box.innerHTML = ''; outBlobs = [];
+    $('result').hidden = false; $('make').disabled = true;
+    await loadFonts();
+    let failed = 0;
+    const stamp = new Date().toISOString().slice(0, 19).replace(/\D/g, '');
+    for (let i = 0; i < list.length; i++) {
+      const it = list[i];
+      if (list.length > 1) say('處理中 ' + (i + 1) + ' / ' + list.length + '…');
+      const im = !it ? photo : i === 0 && previewImg ? previewImg : await decode(it.file);
+      if (!im) { failed++; continue; }
+      photo = im;
+      if (it && list.length > 1) applyExif(it);
+      draw();
+      const b = await new Promise(res => cv.toBlob(res, 'image/jpeg', 0.95));
+      if (!b) { failed++; continue; }
+      const el = document.createElement('img');
+      el.alt = '加好邊框的照片 ' + (i + 1);
+      el.src = URL.createObjectURL(b);
+      box.appendChild(el);
+      outBlobs.push({ name: 'framp3-' + stamp + '-' + String(i + 1).padStart(2, '0') + '.jpg', blob: b });
+      addShot(b);
+    }
+    if (previewImg) { photo = previewImg; if (items.length > 1) applyExif(items[0]); }
+    draw();
+    $('make').disabled = false;
+    $('saveall').hidden = !outBlobs.length;
+    $('saveall').textContent = '儲存全部（' + outBlobs.length + ' 張）';
+    say(list.length > 1 ? '完成 ' + (list.length - failed) + ' 張' + (failed ? '，有 ' + failed + ' 張失敗' : '') + '。' : '');
+    $('result').scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+  $('saveall').addEventListener('click', () => saveFiles(outBlobs, $('savenote')));
+
+  /* ---------- gallery: every generated photo, kept in this browser (IndexedDB) ---------- */
+  const MAXSHOTS = 60, urls = {};
+  let shots = [], picked = {}, gdb = null, delArm = null;
+  const openDb = () => new Promise(res => {
+    try {
+      const r = indexedDB.open('framp3', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('shots', { keyPath: 'id' });
+      r.onsuccess = () => res(r.result);
+      r.onerror = () => res(null);
+    } catch (err) { res(null); }
+  });
+  const dbDo = (mode, fn) => new Promise(res => {
+    if (!gdb) return res(null);
+    try {
+      const tx = gdb.transaction('shots', mode), out = fn(tx.objectStore('shots'));
+      tx.oncomplete = () => res(out && out.result !== undefined ? out.result : null);
+      tx.onerror = tx.onabort = () => res(null);
+    } catch (err) { res(null); }
+  });
+  function dropShot(id) {
+    delete picked[id];
+    if (urls[id]) { URL.revokeObjectURL(urls[id]); delete urls[id]; }
+    dbDo('readwrite', st => { st.delete(id); });
+  }
+  function addShot(blob) {
+    const s = { id: Date.now() + '-' + Math.random().toString(36).slice(2, 7), t: Date.now(), blob };
+    shots.unshift(s);
+    dbDo('readwrite', st => { st.put(s); });
+    while (shots.length > MAXSHOTS) dropShot(shots.pop().id);
+  }
+  const urlOf = s => urls[s.id] || (urls[s.id] = URL.createObjectURL(s.blob));
+  function syncGal() {
+    const n = Object.keys(picked).length;
+    $('galsave').hidden = !n;
+    $('galsave').textContent = '儲存所選（' + n + ' 張）';
+    $('galdel').disabled = !n;
+    if (!delArm) $('galdel').textContent = '刪除';
+    $('galall').textContent = n && n === shots.length ? '取消全選' : '全選';
+    $('galall').disabled = !shots.length;
+  }
+  function renderGallery() {
+    const g = $('ggrid');
+    g.innerHTML = shots.length ? '' : '<div class="gempty">還沒有照片。到「編輯」按「產生可儲存的圖片」，做好的照片會出現在這裡。</div>';
+    shots.forEach(s => {
+      const c = document.createElement('div');
+      c.className = 'gcell'; c.tabIndex = 0;
+      c.setAttribute('role', 'button');
+      c.setAttribute('aria-pressed', !!picked[s.id]);
+      c.innerHTML = '<img alt="Framp3 照片"><span class="ck"><svg viewBox="0 0 24 24"><path d="M6 12.5l4 4 8-9" fill="none" stroke="#fff" stroke-width="3"/></svg></span>';
+      c.firstChild.src = urlOf(s);
+      const tog = () => {
+        if (picked[s.id]) delete picked[s.id]; else picked[s.id] = true;
+        c.setAttribute('aria-pressed', !!picked[s.id]);
+        delArm = null; syncGal();
+      };
+      c.addEventListener('click', tog);
+      c.addEventListener('keydown', ev => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); tog(); } });
+      g.appendChild(c);
+    });
+    syncGal();
+  }
+  $('galall').addEventListener('click', () => {
+    const all = Object.keys(picked).length === shots.length;
+    picked = {};
+    if (!all) shots.forEach(s => { picked[s.id] = true; });
+    delArm = null; renderGallery();
+  });
+  $('galdel').addEventListener('click', () => {
+    const ids = Object.keys(picked);
+    if (!ids.length) return;
+    if (!delArm) {   /* first tap arms, second tap deletes */
+      $('galdel').textContent = '確定刪除 ' + ids.length + ' 張？';
+      delArm = setTimeout(() => { delArm = null; syncGal(); }, 3000);
+      return;
+    }
+    clearTimeout(delArm); delArm = null;
+    shots = shots.filter(s => !picked[s.id]);
+    ids.forEach(dropShot);
+    renderGallery();
+  });
+  $('galsave').addEventListener('click', () => {
+    const list = shots.filter(s => picked[s.id]).reverse().map(s => ({ name: 'framp3-' + s.id + '.jpg', blob: s.blob }));
+    saveFiles(list, $('galnote'));
+  });
+  function showTab(gal) {
+    document.body.classList.toggle('galmode', gal);
+    $('tabedit').setAttribute('aria-pressed', !gal);
+    $('tabgal').setAttribute('aria-pressed', gal);
+    if (gal) renderGallery();
+    window.scrollTo(0, 0);
+  }
+  $('tabedit').addEventListener('click', () => showTab(false));
+  $('tabgal').addEventListener('click', () => showTab(true));
+  openDb().then(db => {
+    gdb = db;
+    if (!db) $('galnote').textContent = '這個瀏覽器無法保存相簿，關掉頁面後會清空。點一下選取；長按可以直接「加入照片」。';
+    return dbDo('readonly', st => st.getAll());
+  }).then(all => {
+    if (all && all.length) {
+      const seen = new Set(shots.map(s => s.id));
+      shots = shots.concat(all.filter(s => !seen.has(s.id))).sort((a, b) => b.t - a.t);
+    }
+    if (document.body.classList.contains('galmode')) renderGallery(); else syncGal();
+  });
+
+  /* ---------- start: example state ---------- */
+  loadSettings();
+  syncChips();
+  setFields({ cam: 'X-E5', lens: 'XF33mmF1.4 R LM WR', set: '33mm  f/2.8  1/250  ISO 200', date: '’26 12 10' });
+  say('目前是範例畫面（假照片、假資料，直式 3:4）。按「選擇照片」換成你的照片。');
+  makeSample();
+
+  /* installable app: offline cache */
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+})();
+</script>
+</body>
+</html>
