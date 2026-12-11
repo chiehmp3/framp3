@@ -3,7 +3,7 @@
 更新日期：2026-12-11
 
 ## 目前狀態
-- 工具：單一 HTML 檔（`index.html`）＋ App 檔（`manifest.webmanifest`、`sw.js`、icon PNG），準備放 GitHub Pages
+- 工具：單一 HTML 檔（`index.html`）＋ App 檔（`manifest.webmanifest`、`sw.js`、icon PNG），已上線 GitHub Pages
 - 2026-12-11 整理：程式碼從 1057 行精簡到 830 行（刪掉舊版排版、無用變數、Artifact 專用程式），192 種版型組合輸出與原版逐像素比對完全相同；EXIF 讀取 25 張測試照片結果相同
 - 原 Artifact 版（第 39 版）備份在 `backup/index-artifact-v39.html`（不上傳 GitHub）
 - Artifact 網址：https://claude.ai/artifact/GRorJCjMrRhJ3HVvQUh5zW （已公開分享）
@@ -45,6 +45,8 @@
 - HEIC 或經 Lightroom／IG 重新輸出的圖可能沒有 EXIF，需手動輸入
 
 ## 架站（GitHub Pages）
+- 網址：https://chiehmp3.github.io/framp3/
+- Repo：github.com/chiehmp3/framp3（public，main，2026-12-11 上線）
 - 上傳的檔案：`index.html`、`manifest.webmanifest`、`sw.js`、`icon-192.png`、`icon-512.png`、`icon-512-maskable.png`、`apple-touch-icon.png`（`.gitignore` 排除 `backup/`）
 - 改完 `index.html` → commit + push 即上線；`sw.js` 是先抓網路，所以使用者重新打開就會拿到新版，不用改快取版本號
 - 本機預覽：上層 `.claude/launch.json` 的 `framp3`（python http.server，port 5181）
