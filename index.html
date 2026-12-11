@@ -182,6 +182,25 @@
       <div class="row"><label for="date">日期（只在浮水印顯示）</label><input id="date" type="text" autocomplete="off"></div>
       <label class="check"><input id="showlens" type="checkbox" checked> 顯示鏡頭</label>
 
+      <div class="lab">正在播放（選填，配合你在 IG 加的音樂）</div>
+      <div class="row2">
+        <div class="row"><label for="song">歌名</label><input id="song" type="text" autocomplete="off"></div>
+        <div class="row"><label for="artist">歌手</label><input id="artist" type="text" autocomplete="off"></div>
+      </div>
+      <div class="row2">
+        <div class="row"><label for="songlen">歌曲長度（選填）</label><input id="songlen" type="text" placeholder="3:45" inputmode="numeric" autocomplete="off"></div>
+        <div class="row"><label for="songpos">播放進度</label><input id="songpos" type="range" min="0" max="100" value="38"></div>
+      </div>
+      <div class="row">
+        <label for="songmode">顯示位置</label>
+        <select id="songmode">
+          <option value="border">邊框下方（不壓到照片）</option>
+          <option value="wm">照片上（放在浮水印裡）</option>
+          <option value="off">不顯示</option>
+        </select>
+        <p class="hint">邊框下方：只在「有邊框」的畫布顯示。照片上：選「無邊框」，或勾選下方「同時加浮水印」。</p>
+      </div>
+
       <div class="lab">浮水印設定（選「無邊框」或勾選下方「同時加」時有效，可在預覽圖上拖移）</div>
       <label class="check"><input id="wmon" type="checkbox"> 有邊框時，同時在照片上加浮水印</label>
       <div class="row">
@@ -195,6 +214,7 @@
           <button type="button" class="chip" data-t="on repeat">on repeat</button>
           <button type="button" class="chip" data-t="stay in tune">stay in tune</button>
           <button type="button" class="chip" data-t="play it loud">play it loud</button>
+          <button type="button" class="chip" data-t="now playing">now playing</button>
         </div>
         <input id="wmtag" type="text" value="on repeat" autocomplete="off">
       </div>
@@ -305,7 +325,7 @@
   /* ---------- settings (localStorage) ---------- */
   const KEY = 'mp3frame.v1';
   const SAVE_IDS = ['ratio', 'border', 'font', 'name', 'showlens', 'wmstyle', 'wmpos', 'wmtitle', 'wmtag', 'wmcolor', 'wmcopy',
-    'namefont', 'wmon', 'bold', 'infofont', 'wmicon', 'namesize', 'digscale'];
+    'namefont', 'wmon', 'bold', 'infofont', 'wmicon', 'namesize', 'digscale', 'songmode', 'songpos'];
   function saveSettings() {
     const o = { wmPos };
     SAVE_IDS.forEach(id => { const e = $(id); o[id] = e.type === 'checkbox' ? e.checked : e.value; });
@@ -378,6 +398,25 @@
   /* ---------- drawing ---------- */
   const BORDERS = { white: { bg: '#fafaf8', fg: '#1b1b1b' }, gray: { bg: '#e4e4e2', fg: '#1b1b1b' }, black: { bg: '#0f0f0f', fg: '#efefef' } };
   const setFont = (w, size, f) => { ctx.font = w + ' ' + size + 'px "' + f + '"'; };
+
+  /* "now playing": song text, progress 0..1, and times ('' when no length is given) */
+  function songInfo(mode) {
+    if (val('songmode') !== mode) return null;
+    const t = [val('song').trim(), val('artist').trim()].filter(Boolean).join(' — ');
+    if (!t) return null;
+    const p = (+val('songpos') || 0) / 100;
+    const m = /^(\d+)[:：.](\d{1,2})$/.exec(val('songlen').trim());
+    const fmt = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+    const total = m ? +m[1] * 60 + +m[2] : 0;
+    return { t, p, now: total ? fmt(Math.round(total * p)) : '', total: total ? fmt(total) : '' };
+  }
+  /* progress bar: track, filled part and a knob; y is the bar's centre */
+  function drawBar(x, y, w, th, p) {
+    const a = ctx.globalAlpha;
+    ctx.globalAlpha = a * 0.35; ctx.fillRect(x, y - th / 2, w, th);
+    ctx.globalAlpha = a; ctx.fillRect(x, y - th / 2, w * p, th);
+    ctx.beginPath(); ctx.arc(x + w * p, y, th * 2.2, 0, Math.PI * 2); ctx.fill();
+  }
 
   /* player symbols drawn as shapes (no emoji); widths are in units of the symbol height */
   const ICONW = { none: 0, play: 0.75, pause: 0.78, stop: 0.75, rew: 1.35, ff: 1.35, prev: 0.9, next: 0.9, repeat: 1.2, rec: 0.8, eject: 0.8, volup: 1.41, voldown: 1.41, mute: 1.41 };
@@ -473,6 +512,25 @@
     ctx.textBaseline = 'alphabetic';
     ctx.textAlign = 'left'; ctx.fillText(left, px, yb);
     ctx.textAlign = 'right'; ctx.fillText(right, px + pw, yb);
+
+    /* B: "now playing" as a second line in the border, never over the photo */
+    const sg = songInfo('border');
+    if (sg) {
+      const s2 = Math.round(ds * 0.9), y2 = yb + ds * 1.65;
+      ctx.globalAlpha = 0.75;
+      setFont(IW, s2, IF);
+      ctx.textAlign = 'right';
+      if (sg.total) ctx.fillText(sg.now + ' / ' + sg.total, px + pw, y2);
+      const barR = px + pw - (sg.total ? ctx.measureText(sg.now + ' / ' + sg.total).width + s2 * 0.8 : 0);
+      const barW = pw * 0.2;
+      drawBar(barR - barW, y2 - s2 * 0.35, barW, Math.max(2, s2 * 0.08), sg.p);
+      const tx = px + s2 * 0.9, room2 = barR - barW - s2 * 1.2 - tx;
+      let fs = s2;
+      if (ctx.measureText(sg.t).width > room2) { fs = Math.max(12, Math.floor(s2 * room2 / ctx.measureText(sg.t).width)); setFont(IW, fs, IF); }
+      drawIcon('play', px, y2 - s2 * 0.36, s2 * 0.62);
+      ctx.textAlign = 'left'; ctx.fillText(sg.t, tx, y2);
+      ctx.globalAlpha = 1;
+    }
   }
 
   /* watermark block drawn over the photo area (ox, oy, w2, h2) */
@@ -503,6 +561,11 @@
     if (ttl) add(ttl.toUpperCase(), small * 1.15, 0.22, 0.95, u * 1.1);
     add(val('name'), u * 5.2 * nameK, 0, 1, u * (scriptOn ? 1.6 : 1.2), 'name');
     if (tag) add(tag.toUpperCase(), small, 0.22, 0.95, u * 1.1, 'tag');
+    const sg = songInfo('wm');   /* A: "now playing" inside the watermark */
+    if (sg) {
+      add(sg.t.toUpperCase(), tiny * 1.15, 0.16, 0.95, u * 1.1);
+      lines.push({ k: 'bar', t: '', s: sg.total ? tiny * 2.2 : u * 1, a: 0.9, gap: u * 1.4, tw: u * 24, sg });
+    }
     if (sub) add(sub.toUpperCase(), tiny * 1.15, 0.16, 0.85, u * 1.4);
     if ($('wmcopy').checked) add('© ' + val('name').toUpperCase() + ' · ALL RIGHTS RESERVED', tiny, 0.14, 0.65, u * 0.9);
     add('FRAMED WITH FRAMP3', tiny * 0.9, 0.14, 0.55, 0);   /* credit: last and quietest */
@@ -511,7 +574,7 @@
     let bw = 0, bh = 0;
     lines.forEach(ln => {
       if (ln.k === 'name') ln.tw = nameText(ln.t, 0, 0, ln.s, false);
-      else {
+      else if (ln.k !== 'bar') {
         setFont(FW, ln.s, font);
         ln.tw = [...ln.t].reduce((w, c) => w + ctx.measureText(c).width, 0) + Math.max(0, ln.t.length - 1) * ln.s * ln.sp;
       }
@@ -542,7 +605,14 @@
       ctx.fillStyle = 'rgba(' + col + ',' + ln.a + ')';
       if (ln.k === 'tag') { drawIcon(icon, x, base - ln.s * 0.36, ln.s * 0.72); x += ln.iw + ln.dg; }
       if (ln.k === 'name') nameText(ln.t, x, base, ln.s, true);
-      else {
+      else if (ln.k === 'bar') {
+        drawBar(x, y + u * 0.5, ln.tw, u * 0.2, ln.sg.p);
+        if (ln.sg.total) {
+          setFont(FW, tiny * 0.95, font);
+          ctx.fillText(ln.sg.now, x, y + ln.s);
+          ctx.textAlign = 'right'; ctx.fillText(ln.sg.total, x + ln.tw, y + ln.s); ctx.textAlign = 'left';
+        }
+      } else {
         setFont(FW, ln.s, font);
         for (const c of ln.t) { ctx.fillText(c, x, base); x += ctx.measureText(c).width + ln.s * ln.sp; }
       }
@@ -618,7 +688,7 @@
 
   /* ---------- controls ---------- */
   $('wmpos').addEventListener('change', () => { wmPos = null; });   /* picking a preset drops the dragged spot */
-  SAVE_IDS.concat('cam', 'lens', 'set', 'date').forEach(id => {
+  SAVE_IDS.concat('cam', 'lens', 'set', 'date', 'song', 'artist', 'songlen').forEach(id => {
     $(id).addEventListener('input', schedule);
     $(id).addEventListener('change', schedule);
   });
