@@ -33,8 +33,12 @@
 - 正在播放（2026-12-11 加）：歌名、歌手、歌曲長度（選填，如 3:45）、播放進度滑桿；顯示位置可選
   - 邊框下方（預設）：邊框資訊下方第二行「▶ 歌名 — 歌手」＋右側進度條與時間，不壓照片；只在有邊框的畫布出現
   - 照片上：放進浮水印，在標語下方加大寫歌名＋進度條（有長度才顯示時間）；標語多了「now playing」按鈕
-  - 搜尋歌曲：用 Apple 公開音樂資料庫（`itunes.apple.com/search`，可從 github.io 直接呼叫），地區可選台灣／日本／美國，列 5 筆（專輯圖、歌名、歌手、長度），點一下自動填入；只送出搜尋文字
-  - Apple 韓國區查不到任何歌，其他地區韓文歌只有英文歌名（例：밤편지 → Through the Night），要原名得手動改
+  - 搜尋歌曲：查 Spotify（不用選地區），列 6 筆（專輯圖、歌名、歌手、長度），點一下自動填入；只送出搜尋文字
+  - 經由 Cloudflare Worker `framp3-music`（`https://framp3-music.chieh-shopping-bot.workers.dev/search?q=`，原始碼在 `music-proxy/`，只接受 chiehmp3.github.io 和 localhost:5181 來源，結果快取一天）。Spotify 金鑰用 `wrangler secret put SPOTIFY_CLIENT_ID / SPOTIFY_CLIENT_SECRET` 存在 Worker，不在 repo 裡
+  - Spotify 開發者 app「Framp3」要求擁有者有 Premium，Premium 過期搜尋會回 403（畫面顯示「現在查不到」，仍可手動填）
+  - 不用 Apple：iPhone 瀏覽器會被導到 Music app、從 Cloudflare 呼叫會被擋 429
+  - 韓文歌 Spotify 給英文歌名（例：밤편지 → Through the Night），要原名得手動改
+  - 部署 Worker：在 `music-proxy/` 執行 `node "../../line-shopping-bot/node_modules/wrangler/bin/wrangler.js" deploy`
   - 歌名／歌手／長度不記憶，位置和進度會記；沒填歌名時畫面和原本完全一樣
 - 設定存在 localStorage（key: `mp3frame.v1`），有「恢復預設」；機身／鏡頭／參數／日期欄不記
 - 介面：參考 SIMU App（暖米白底、白色大圓角卡片、黑色預覽區、橘色重點色、膠囊按鈕、底部浮動分頁列）；明暗只跟隨系統 `prefers-color-scheme`

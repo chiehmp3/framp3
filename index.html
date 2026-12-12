@@ -50,7 +50,6 @@
   .row { display: grid; gap: 6px; min-width: 0; }
   .row2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
   label, .lab { font-size: 13px; font-weight: 600; color: var(--muted); }
-  .sq { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
   .sres { display: grid; gap: 4px; }
   .sres:empty { display: none; }
   .sres button { font: inherit; color: var(--fg); background: var(--field); border: 0; border-radius: 14px; padding: 8px;
@@ -59,7 +58,8 @@
   .sres b { display: block; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sres span { display: block; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sres .len { font-size: 13px; color: var(--muted); }
-  .sres p { margin: 0; padding: 4px 2px; font-size: 13px; color: var(--muted); }
+  .sres p, .sres small { margin: 0; padding: 4px 2px; font-size: 13px; color: var(--muted); }
+  .sres small { font-size: 11px; }
   input[type="text"], input[type="search"], select {
     width: 100%; min-width: 0; font: inherit; font-size: 16px; color: var(--fg);
     background: var(--field); border: 0; border-radius: 14px; padding: 12px 14px;
@@ -195,14 +195,7 @@
       <div class="lab">正在播放（選填，配合你在 IG 加的音樂）</div>
       <div class="row">
         <label for="songq">搜尋歌曲（點結果自動填入）</label>
-        <div class="sq">
-          <input id="songq" type="search" placeholder="歌名或歌手" autocomplete="off" enterkeyhint="search">
-          <select id="songcountry" aria-label="搜尋地區">
-            <option value="TW">台灣</option>
-            <option value="JP">日本</option>
-            <option value="US">美國</option>
-          </select>
-        </div>
+        <input id="songq" type="search" placeholder="歌名或歌手" autocomplete="off" enterkeyhint="search">
         <div class="sres" id="songres" role="list"></div>
       </div>
       <div class="row2">
@@ -347,7 +340,7 @@
   /* ---------- settings (localStorage) ---------- */
   const KEY = 'mp3frame.v1';
   const SAVE_IDS = ['ratio', 'border', 'font', 'name', 'showlens', 'wmstyle', 'wmpos', 'wmtitle', 'wmtag', 'wmcolor', 'wmcopy',
-    'namefont', 'wmon', 'bold', 'infofont', 'wmicon', 'namesize', 'digscale', 'songmode', 'songpos', 'songcountry'];
+    'namefont', 'wmon', 'bold', 'infofont', 'wmicon', 'namesize', 'digscale', 'songmode', 'songpos'];
   function saveSettings() {
     const o = { wmPos };
     SAVE_IDS.forEach(id => { const e = $(id); o[id] = e.type === 'checkbox' ? e.checked : e.value; });
@@ -723,41 +716,42 @@
   chips('#chips .chip').forEach(c => c.addEventListener('click', () => { $('wmtag').value = c.dataset.t; syncChips(); schedule(); }));
   chips('#icons .chip').forEach(c => c.addEventListener('click', () => { $('wmicon').value = c.dataset.i; syncChips(); schedule(); }));
   $('wmtag').addEventListener('input', syncChips);
-  /* song search: Apple's public music catalogue (only the search words are sent) */
+  /* song search: Spotify, through our framp3-music Worker (only the search words are sent) */
+  const MUSIC_API = 'https://framp3-music.chieh-shopping-bot.workers.dev/search?q=';
   let sqTimer = null, sqSeq = 0;
   function searchSongs() {
     const q = val('songq').trim(), box = $('songres'), seq = ++sqSeq;
     if (!q) { box.innerHTML = ''; return; }
     box.innerHTML = '<p>搜尋中…</p>';
-    fetch('https://itunes.apple.com/search?media=music&entity=song&limit=5&country=' + val('songcountry') + '&term=' + encodeURIComponent(q))
-      .then(r => r.json())
+    fetch(MUSIC_API + encodeURIComponent(q))
+      .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(j => {
         if (seq !== sqSeq) return;
         box.innerHTML = '';
-        if (!j.results.length) { box.innerHTML = '<p>找不到這首歌，換個關鍵字或地區試試，或直接在下方手動填寫。</p>'; return; }
+        if (!j.results.length) { box.innerHTML = '<p>找不到這首歌，換個關鍵字試試，或直接在下方手動填寫。</p>'; return; }
         j.results.forEach(s => {
-          const sec = Math.round((s.trackTimeMillis || 0) / 1000);
+          const sec = Math.round((s.ms || 0) / 1000);
           const len = sec ? Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0') : '';
           const b = document.createElement('button');
           b.type = 'button'; b.setAttribute('role', 'listitem');
           b.innerHTML = '<img alt=""><div><b></b><span></span></div><span class="len"></span>';
-          b.querySelector('img').src = s.artworkUrl100 || s.artworkUrl60 || '';
-          b.querySelector('b').textContent = s.trackName || '';
-          b.querySelector('div span').textContent = s.artistName || '';
+          b.querySelector('img').src = s.art || '';
+          b.querySelector('b').textContent = s.name;
+          b.querySelector('div span').textContent = s.artist;
           b.querySelector('.len').textContent = len;
           b.addEventListener('click', () => {
-            $('song').value = s.trackName || ''; $('artist').value = s.artistName || ''; $('songlen').value = len;
+            $('song').value = s.name; $('artist').value = s.artist; $('songlen').value = len;
             $('songq').value = ''; box.innerHTML = '';
             schedule();
           });
           box.appendChild(b);
         });
+        box.insertAdjacentHTML('beforeend', '<small>歌曲資料來自 Spotify</small>');
       })
-      .catch(() => { if (seq === sqSeq) box.innerHTML = '<p>現在查不到（可能沒有網路），請直接在下方手動填寫。</p>'; });
+      .catch(() => { if (seq === sqSeq) box.innerHTML = '<p>現在查不到，請直接在下方手動填寫。</p>'; });
   }
   $('songq').addEventListener('input', () => { clearTimeout(sqTimer); sqTimer = setTimeout(searchSongs, 400); });
   $('songq').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); clearTimeout(sqTimer); searchSongs(); e.target.blur(); } });
-  $('songcountry').addEventListener('change', searchSongs);
 
   $('reset').addEventListener('click', () => {
     try { localStorage.removeItem(KEY); } catch (err) {}
